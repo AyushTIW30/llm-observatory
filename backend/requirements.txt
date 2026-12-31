@@ -6,3 +6,5 @@ sqlalchemy[asyncio]==2.1.10
 asyncpg==0.32.0
 alembic==1.20.1
 redis==8.2.1
+litellm==1.113.7
+celery[redis]==5.7.0

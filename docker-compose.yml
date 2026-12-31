@@ -25,7 +25,8 @@ services:
     build: ./backend
     env_file: .env
     ports:
-      - "8000:8000"
+      # Local machine only: there is no authentication yet
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -37,10 +38,18 @@ services:
       timeout: 5s
       retries: 20
 
+  worker:
+    build: ./backend
+    command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2
+    env_file: .env
+    depends_on:
+      backend:
+        condition: service_healthy
+
   frontend:
     build: ./frontend
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
     depends_on:
       backend:
         condition: service_healthy
