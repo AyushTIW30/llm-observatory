@@ -1,0 +1,61 @@
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    created_at: datetime
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+class ApiKeyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class ApiKeyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    key_prefix: str
+    created_at: datetime
+    last_used_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class ApiKeyCreatedOut(ApiKeyOut):
+    key: str
+
+
+class ProviderStatusOut(BaseModel):
+    provider: str
+    name: str
+    configured: bool
+
+
+class FallbackSettingsOut(BaseModel):
+    fallback_order: list[str]
+    available_models: list[str]
+    judge_model: str
+    mock_llm: bool
+    updated_at: datetime | None = None
+    providers: list[ProviderStatusOut]
+
+
+class FallbackSettingsUpdate(BaseModel):
+    fallback_order: list[str] = Field(min_length=1, max_length=50)

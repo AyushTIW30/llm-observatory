@@ -7,12 +7,29 @@ def _split(value: str) -> list[str]:
     return list(dict.fromkeys(item.strip() for item in value.split(",") if item.strip()))
 
 
+PROVIDERS: tuple[tuple[str, str], ...] = (
+    ("openai", "OpenAI"),
+    ("anthropic", "Anthropic"),
+    ("gemini", "Google Gemini"),
+    ("groq", "Groq"),
+    ("openrouter", "OpenRouter"),
+)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+asyncpg://observatory:observatory@localhost:5432/observatory"
     redis_url: str = "redis://localhost:6379/0"
     mock_llm: bool = True
+
+    # Auth & rate limiting
+    jwt_secret: str = "dev-only-insecure-secret-change-in-env"
+    jwt_expire_minutes: int = 1440
+    demo_user_email: str = "demo@observatory.local"
+    demo_user_password: str = "observatory-demo"
+    rate_limit_per_minute: int = 60
+    auth_rate_limit_per_minute: int = 20
 
     # Comma-separated LiteLLM model names. No defaults: they always come from the environment.
     models: str = ""
@@ -45,6 +62,16 @@ class Settings(BaseSettings):
     def api_key_for(self, model: str) -> str | None:
         provider = model.split("/", 1)[0]
         return getattr(self, f"{provider}_api_key", "") or None
+
+    def provider_status(self) -> list[dict]:
+        return [
+            {
+                "provider": provider,
+                "name": name,
+                "configured": bool(getattr(self, f"{provider}_api_key", "")),
+            }
+            for provider, name in PROVIDERS
+        ]
 
 
 @lru_cache

@@ -1,15 +1,24 @@
 import asyncio
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import Caller, enforce_caller_rate_limit, require_user
 from app.core.config import Settings, get_settings
+from app.core.db import get_session
+from app.models import User
 from app.schemas.llm import ChatRequest, CompareRequest, CompareResponse, LLMResult, Message
 from app.services.dispatch import record_trace
 from app.services.gateway import run_chain
+from app.services.settings import get_fallback_order
 from app.services.traces import build_result
 
 router = APIRouter(tags=["llm"])
+Session = Annotated[AsyncSession, Depends(get_session)]
+CurrentUser = Annotated[User, Depends(require_user)]
+RateLimitedCaller = Annotated[Caller, Depends(enforce_caller_rate_limit)]
 
 
 def _check_models(models: list[str], settings: Settings) -> None:
@@ -43,26 +52,29 @@ async def _run(
 
 
 @router.get("/models")
-async def models() -> dict:
+async def models(session: Session, _user: CurrentUser) -> dict:
     settings = get_settings()
+    fallback_order, _ = await get_fallback_order(session, settings)
     return {
         "models": settings.model_list,
-        "fallback_order": settings.fallback_list,
+        "fallback_order": fallback_order,
+        "judge_model": settings.judge_model,
         "mock_llm": settings.mock_llm,
     }
 
 
 @router.post("/chat", response_model=LLMResult)
-async def chat(body: ChatRequest) -> LLMResult:
+async def chat(body: ChatRequest, session: Session, _caller: RateLimitedCaller) -> LLMResult:
     settings = get_settings()
-    first = body.model or next(iter(settings.fallback_list or settings.model_list), None)
+    fallback_order, _ = await get_fallback_order(session, settings)
+    first = body.model or next(iter(fallback_order or settings.model_list), None)
     _check_models([first] if first else [], settings)
-    chain = list(dict.fromkeys([first, *settings.fallback_list]))
+    chain = list(dict.fromkeys([first, *fallback_order]))
     return await _run("chat", uuid.uuid4(), chain, body.messages, body.evaluate, settings)
 
 
 @router.post("/compare", response_model=CompareResponse)
-async def compare(body: CompareRequest) -> CompareResponse:
+async def compare(body: CompareRequest, _caller: RateLimitedCaller) -> CompareResponse:
     settings = get_settings()
     if len(set(body.models)) != len(body.models):
         raise HTTPException(422, "Each model can only be listed once")

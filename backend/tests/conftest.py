@@ -4,8 +4,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import Settings, get_settings
 from app.core.db import Base, get_session
+from app.core.security import create_access_token
 from app.main import app
-from app.services import dispatch, judge, traces
+from app.services import dispatch, judge, rate_limit, traces
+from app.services.auth import ensure_demo_user
 
 
 @pytest.fixture
@@ -13,13 +15,25 @@ def settings(monkeypatch):
     values = Settings(
         _env_file=None,
         mock_llm=True,
+        jwt_secret="test-secret-key-at-least-32-characters-long",
+        demo_user_email="demo@observatory.local",
+        demo_user_password="test-demo-password",
+        rate_limit_per_minute=60,
+        auth_rate_limit_per_minute=20,
         models="openai/gpt-6.1-terra,anthropic/claude-haiku-5-5,custom/unpriced",
         fallback_models="openai/gpt-6.1-terra,anthropic/claude-haiku-5-5",
         judge_model="openai/gpt-6.1-terra",
         llm_max_retries=1,
         llm_retry_backoff_seconds=0,
     )
-    for module in ("app.api.llm", "app.api.traces", "app.api.health"):
+    for module in (
+        "app.api.llm",
+        "app.api.traces",
+        "app.api.health",
+        "app.api.auth",
+        "app.api.settings",
+        "app.api.deps",
+    ):
         monkeypatch.setattr(f"{module}.get_settings", lambda: values)
     get_settings.cache_clear()
     return values
@@ -35,8 +49,37 @@ async def sessions(tmp_path):
 
 
 @pytest.fixture
-async def client(settings, sessions, monkeypatch):
-    """The API with the queue replaced by running each task straight away."""
+def rate_limiter(monkeypatch):
+    """In-memory replacement for Redis rate limiting."""
+    counts: dict[tuple[str, str], int] = {}
+
+    async def fake_check(scope: str, identifier: str, limit: int, _settings: Settings):
+        if limit <= 0:
+            return True, 0, 0
+        key = (scope, identifier)
+        counts[key] = counts.get(key, 0) + 1
+        allowed = counts[key] <= limit
+        return allowed, max(0, limit - counts[key]), 60
+
+    monkeypatch.setattr(rate_limit, "check_rate_limit", fake_check)
+    return counts
+
+
+@pytest.fixture
+async def demo_user(sessions, settings):
+    async with sessions() as session:
+        return await ensure_demo_user(session, settings)
+
+
+@pytest.fixture
+def auth_headers(demo_user, settings):
+    token = create_access_token(demo_user.id, demo_user.email, settings)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+async def anon_client(settings, sessions, rate_limiter, monkeypatch):
+    """Unauthenticated API client with the queue replaced by inline execution."""
 
     async def record_trace(payload):
         async with sessions() as session:
@@ -60,3 +103,10 @@ async def client(settings, sessions, monkeypatch):
         yield c
     app.dependency_overrides.clear()
     assert dispatch  # imported so that a broken queue module fails the tests
+
+
+@pytest.fixture
+async def client(anon_client, auth_headers):
+    """Authenticated API client using the demo user's JWT."""
+    anon_client.headers.update(auth_headers)
+    yield anon_client

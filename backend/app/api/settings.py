@@ -1,0 +1,109 @@
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import require_user
+from app.core.config import get_settings
+from app.core.db import get_session
+from app.core.security import generate_api_key
+from app.models import ApiKey, User
+from app.schemas.auth import (
+    ApiKeyCreate,
+    ApiKeyCreatedOut,
+    ApiKeyOut,
+    FallbackSettingsOut,
+    FallbackSettingsUpdate,
+)
+from app.services.settings import get_fallback_order, save_fallback_order
+
+router = APIRouter(prefix="/settings", tags=["settings"])
+Session = Annotated[AsyncSession, Depends(get_session)]
+CurrentUser = Annotated[User, Depends(require_user)]
+
+
+@router.get("/api-keys", response_model=list[ApiKeyOut])
+async def list_api_keys(session: Session, user: CurrentUser):
+    result = await session.scalars(
+        select(ApiKey)
+        .where(ApiKey.user_id == user.id)
+        .order_by(ApiKey.created_at.desc())
+    )
+    return list(result)
+
+
+@router.post("/api-keys", response_model=ApiKeyCreatedOut, status_code=status.HTTP_201_CREATED)
+async def create_api_key(body: ApiKeyCreate, session: Session, user: CurrentUser):
+    raw_key, prefix, key_hash = generate_api_key()
+    api_key = ApiKey(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        name=body.name.strip(),
+        key_prefix=prefix,
+        key_hash=key_hash,
+    )
+    session.add(api_key)
+    await session.commit()
+    await session.refresh(api_key)
+    return ApiKeyCreatedOut(
+        id=api_key.id,
+        name=api_key.name,
+        key_prefix=api_key.key_prefix,
+        created_at=api_key.created_at,
+        last_used_at=api_key.last_used_at,
+        revoked_at=api_key.revoked_at,
+        key=raw_key,
+    )
+
+
+@router.delete("/api-keys/{key_id}", response_model=ApiKeyOut)
+async def revoke_api_key(key_id: uuid.UUID, session: Session, user: CurrentUser):
+    api_key = await session.scalar(
+        select(ApiKey).where(ApiKey.id == key_id, ApiKey.user_id == user.id)
+    )
+    if api_key is None:
+        raise HTTPException(status_code=404, detail="API key not found")
+    if api_key.revoked_at is None:
+        api_key.revoked_at = datetime.now(UTC)
+        await session.commit()
+        await session.refresh(api_key)
+    return api_key
+
+
+@router.get("/fallback", response_model=FallbackSettingsOut)
+async def read_fallback(session: Session, _user: CurrentUser) -> FallbackSettingsOut:
+    settings = get_settings()
+    order, updated_at = await get_fallback_order(session, settings)
+    return FallbackSettingsOut(
+        fallback_order=order,
+        available_models=settings.model_list,
+        judge_model=settings.judge_model,
+        mock_llm=settings.mock_llm,
+        updated_at=updated_at,
+        providers=settings.provider_status(),
+    )
+
+
+@router.put("/fallback", response_model=FallbackSettingsOut)
+async def update_fallback(
+    body: FallbackSettingsUpdate, session: Session, _user: CurrentUser
+) -> FallbackSettingsOut:
+    settings = get_settings()
+    if not settings.model_list:
+        raise HTTPException(503, "No models configured. Set MODELS in .env.")
+    if len(set(body.fallback_order)) != len(body.fallback_order):
+        raise HTTPException(422, "Each model can only be listed once")
+    if unknown := [m for m in body.fallback_order if m not in settings.model_list]:
+        raise HTTPException(422, f"Unknown model: {', '.join(unknown)}")
+    updated_at = await save_fallback_order(session, body.fallback_order)
+    return FallbackSettingsOut(
+        fallback_order=body.fallback_order,
+        available_models=settings.model_list,
+        judge_model=settings.judge_model,
+        mock_llm=settings.mock_llm,
+        updated_at=updated_at,
+        providers=settings.provider_status(),
+    )

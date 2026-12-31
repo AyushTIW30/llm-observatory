@@ -89,3 +89,65 @@ class TraceOut(BaseModel):
     created_at: datetime
     attempts: list[AttemptOut]
     evaluations: list[EvaluationOut]
+
+
+class TraceSummaryOut(BaseModel):
+    id: uuid.UUID
+    request_id: uuid.UUID
+    kind: str
+    prompt_preview: str
+    model: str
+    status: str
+    error: str | None
+    input_tokens: int
+    output_tokens: int
+    cost: float | None
+    latency_ms: int
+    is_mock: bool
+    is_demo: bool
+    attempt_count: int
+    latest_evaluation: EvaluationOut | None = None
+    created_at: datetime
+
+
+class TraceListOut(BaseModel):
+    items: list[TraceSummaryOut]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class DailyMetricOut(BaseModel):
+    date: str
+    requests: int
+    successful: int
+    failed: int
+    cost: float
+
+
+class ModelMetricOut(BaseModel):
+    model: str
+    requests: int
+    successful: int
+    failed: int
+    success_rate: float
+    cost: float | None = None
+    p50_latency_ms: float | None = None
+    p95_latency_ms: float | None = None
+
+
+class MetricsOut(BaseModel):
+    days: int
+    include_demo: bool
+    total_requests: int
+    successful_requests: int
+    failed_requests: int
+    demo_requests: int
+    total_traces_all_time: int
+    success_rate: float | None = None
+    total_cost: float | None = None
+    p50_latency_ms: float | None = None
+    p95_latency_ms: float | None = None
+    daily: list[DailyMetricOut]
+    by_model: list[ModelMetricOut]
