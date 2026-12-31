@@ -6,7 +6,7 @@ from app.services import dispatch
 from app.services.traces import build_result
 
 
-async def test_trace_is_saved_directly_when_queue_is_down(sessions, monkeypatch):
+async def test_trace_is_saved_directly_when_queue_is_down(sessions, monkeypatch, demo_user):
     async def queue_down(*_):
         return False
 
@@ -18,6 +18,7 @@ async def test_trace_is_saved_directly_when_queue_is_down(sessions, monkeypatch)
         "request_id": str(uuid.uuid4()),
         "messages": [],
         "result": result.model_dump(mode="json"),
+        "user_id": demo_user.id,
     }
     await dispatch.record_trace(payload)
     await dispatch.record_trace(payload)  # saving twice must be harmless

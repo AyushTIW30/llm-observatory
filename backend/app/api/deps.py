@@ -74,7 +74,13 @@ async def require_user(
 async def _authenticate_api_key(session: AsyncSession, raw_key: str) -> Caller:
     key_hash = hash_api_key(raw_key)
     api_key = await session.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash))
-    if api_key is None or api_key.revoked_at is not None:
+    user = await session.get(User, api_key.user_id) if api_key else None
+    if (
+        api_key is None
+        or api_key.revoked_at is not None
+        or user is None
+        or user.status != "active"
+    ):
         raise _unauthorized("Invalid or revoked API key")
     api_key.last_used_at = datetime.now(UTC)
     await session.commit()
@@ -95,7 +101,7 @@ async def require_caller(
         return await _authenticate_api_key(session, token)
     user_id = _decode_user_id(token, get_settings())
     user = await session.get(User, user_id)
-    if user is None:
+    if user is None or user.status != "active":
         raise _unauthorized("User account not found")
     return Caller(user_id=user.id, auth_type="jwt")
 
