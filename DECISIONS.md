@@ -1,15 +1,23 @@
 # Decisions
 
 - The frontend is a plain React + Vite single-page app with React Router. The earlier server-rendered setup did not match the required stack.
-- The existing screen design and sample data are kept until the backend APIs replace them.
+- The existing screen design is kept, and all screens now use TanStack Query and real backend APIs; the earlier sample data file has been removed.
 - The browser reaches the API under `/api` (nginx in Docker, the Vite proxy in development).
-- Migrations run when the backend container starts.
+- Migrations run when the backend container starts; when `SEED_DEMO_TRACES=true`, the idempotent seed script inserts demo traces marked `is_demo=true` if none exist yet.
 - `/health` says the process is up; `/health/ready` also checks PostgreSQL and Redis.
 - Python dependencies are pinned in `requirements.txt`; frontend versions are locked in `package-lock.json`.
 - `frontend/.npmrc` sets `legacy-peer-deps` because npm 10 crashed while resolving the peer dependencies.
 - LiteLLM is pinned to 1.113.7, which includes the December 2026 proxy security fixes. Only the Python library is used, not the proxy.
 - Timeouts, rate limits, connection and server errors are retried with backoff; other errors go straight to the next model.
-- `/chat` with a `model` tries it first, then the fallback order. `/compare` never falls back.
+- `/chat` with a `model` tries it first, then the saved fallback order. `/compare` never falls back.
 - Costs come from LiteLLM's bundled price list; an unknown model has an empty cost. Mock mode shows what the estimated tokens would cost.
 - Traces are saved by a Celery task, or directly by the API when the queue is unreachable.
 - Judge scores are whole numbers from 1 to 5. An invalid reply is retried once, then marked failed.
+- Passwords use Python stdlib `hashlib.scrypt` with random per-user salts and constant-time comparison; JWTs use HS256 via `PyJWT`. No native hashing dependency is required.
+- API keys use an `obs_` prefix plus 32 random URL-safe bytes and are stored only as a SHA-256 hash and a 12-character display prefix. The raw key is returned only once on creation. Revocation sets `revoked_at` so keys stay auditable in the UI.
+- `/chat` and `/compare` accept either a user JWT or an API key (`X-API-Key` or `Authorization: Bearer obs_...`). All dashboard, trace, evaluation, model, metrics, and settings endpoints require a logged-in user JWT.
+- Rate limiting uses a 60-second fixed window in Redis per user or per API key (and per IP for `/auth/login`). If Redis is temporarily unreachable, the limiter fails open with a warning log so requests stay available.
+- The demo user is created idempotently on FastAPI startup using `DEMO_USER_EMAIL` and `DEMO_USER_PASSWORD` from the environment.
+- Fallback order is persisted in the `app_settings` table (`key="fallback_order"`). If unset or filtered down to empty, it defaults to `FALLBACK_MODELS` (or `MODELS`).
+- Percentiles (`p50`/`p95`) in `GET /metrics` are computed with linear interpolation in Python so PostgreSQL and SQLite test runs produce identical results.
+- Provider status in Settings exposes only a boolean `configured` flag per provider—never the raw API key.
