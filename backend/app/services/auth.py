@@ -1,4 +1,6 @@
 import logging
+import hashlib, secrets
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -34,8 +36,15 @@ async def ensure_demo_user(session: AsyncSession, settings: Settings) -> User | 
 async def authenticate_user(session: AsyncSession, email: str, password: str) -> User | None:
     normalized = email.strip().lower()
     user = await session.scalar(select(User).where(User.email == normalized))
-    if user is None:
+    if user is None or user.status != "active":
         return None
     if not verify_password(password, user.password_hash):
         return None
     return user
+
+def new_token() -> tuple[str, str]:
+    raw = secrets.token_urlsafe(32)
+    return raw, hashlib.sha256(raw.encode()).hexdigest()
+
+def token_hash(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()

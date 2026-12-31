@@ -8,13 +8,54 @@ from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.security import create_access_token
 from app.models import User
-from app.schemas.auth import LoginRequest, TokenResponse, UserOut
+from app.schemas.auth import LoginRequest, TokenResponse, UserOut, RegisterRequest, TokenRequest, PasswordResetRequest, PasswordResetConfirm
+from app.models import User
+from app.services.auth import new_token, token_hash
+from app.core.security import hash_password
+from sqlalchemy import select
 from app.services import rate_limit
 from app.services.auth import authenticate_user
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 Session = Annotated[AsyncSession, Depends(get_session)]
 CurrentUser = Annotated[User, Depends(require_user)]
+
+@router.post("/register", response_model=UserOut, status_code=201)
+async def register(body: RegisterRequest, session: Session) -> User:
+    email = body.email.strip().lower()
+    if await session.scalar(select(User).where(User.email == email)):
+        raise HTTPException(409, "Email is already registered")
+    raw, hashed = new_token()
+    user = User(email=email, password_hash=hash_password(body.password), verification_token_hash=hashed)
+    session.add(user); await session.commit(); await session.refresh(user)
+    print(f"LLM Observatory verification token for {email}: {raw}")
+    return user
+
+@router.post("/verify-email")
+async def verify_email(body: TokenRequest, session: Session) -> dict:
+    user = await session.scalar(select(User).where(User.verification_token_hash == token_hash(body.token)))
+    if user is None: raise HTTPException(400, "Invalid verification token")
+    user.email_verified = True; user.verification_token_hash = None; await session.commit()
+    return {"verified": True}
+
+@router.post("/forgot-password")
+async def forgot_password(body: PasswordResetRequest, session: Session) -> dict:
+    user = await session.scalar(select(User).where(User.email == body.email.strip().lower()))
+    if user:
+        raw, hashed = new_token(); user.reset_token_hash = hashed
+        from datetime import UTC, datetime, timedelta
+        user.reset_token_expires_at = datetime.now(UTC) + timedelta(hours=1); await session.commit()
+        print(f"LLM Observatory password reset token for {user.email}: {raw}")
+    return {"message": "If the account exists, reset instructions were sent."}
+
+@router.post("/reset-password")
+async def reset_password(body: PasswordResetConfirm, session: Session) -> dict:
+    from datetime import UTC, datetime
+    user = await session.scalar(select(User).where(User.reset_token_hash == token_hash(body.token)))
+    if user is None or not user.reset_token_expires_at or user.reset_token_expires_at < datetime.now(UTC):
+        raise HTTPException(400, "Invalid or expired reset token")
+    user.password_hash = hash_password(body.password); user.reset_token_hash = None; user.reset_token_expires_at = None
+    await session.commit(); return {"reset": True}
 
 
 @router.post("/login", response_model=TokenResponse)

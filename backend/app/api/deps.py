@@ -66,7 +66,7 @@ async def require_user(
         raise _unauthorized("A user session token is required for this endpoint")
     user_id = _decode_user_id(token, get_settings())
     user = await session.get(User, user_id)
-    if user is None:
+    if user is None or user.status != "active":
         raise _unauthorized("User account not found")
     return user
 

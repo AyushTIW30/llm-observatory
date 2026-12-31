@@ -9,3 +9,4 @@ redis==8.2.1
 litellm==1.113.7
 celery[redis]==5.7.0
 PyJWT==2.15.1
+cryptography==46.0.3
