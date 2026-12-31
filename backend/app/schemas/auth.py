@@ -9,7 +9,9 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 class RegisterRequest(LoginRequest):
-    password: str = Field(min_length=12, max_length=256, pattern=r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$")
+    password: str = Field(
+        min_length=12, max_length=256, pattern=r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$"
+    )
 
 class TokenRequest(BaseModel):
     token: str = Field(min_length=20)
@@ -19,7 +21,9 @@ class PasswordResetRequest(BaseModel):
 
 class PasswordResetConfirm(BaseModel):
     token: str = Field(min_length=20)
-    password: str = Field(min_length=12, max_length=256, pattern=r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$")
+    password: str = Field(
+        min_length=12, max_length=256, pattern=r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$"
+    )
 
 
 class UserOut(BaseModel):

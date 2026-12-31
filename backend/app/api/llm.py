@@ -71,7 +71,9 @@ async def chat(body: ChatRequest, session: Session, caller: RateLimitedCaller) -
     first = body.model or next(iter(fallback_order or settings.model_list), None)
     _check_models([first] if first else [], settings)
     chain = list(dict.fromkeys([first, *fallback_order]))
-    return await _run("chat", uuid.uuid4(), chain, body.messages, body.evaluate, settings, caller.user_id)
+    return await _run(
+        "chat", uuid.uuid4(), chain, body.messages, body.evaluate, settings, caller.user_id
+    )
 
 
 @router.post("/compare", response_model=CompareResponse)
@@ -83,7 +85,15 @@ async def compare(body: CompareRequest, caller: RateLimitedCaller) -> CompareRes
     request_id = uuid.uuid4()
     results = await asyncio.gather(
         *(
-            _run("compare", request_id, [model], body.messages, body.evaluate, settings, caller.user_id)
+            _run(
+                "compare",
+                request_id,
+                [model],
+                body.messages,
+                body.evaluate,
+                settings,
+                caller.user_id,
+            )
             for model in body.models
         )
     )

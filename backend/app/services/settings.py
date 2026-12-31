@@ -11,7 +11,11 @@ FALLBACK_ORDER_KEY = "fallback_order"
 async def get_fallback_order(
     session: AsyncSession, settings: Settings, user_id: int | None = None
 ) -> tuple[list[str], datetime | None]:
-    row = await session.get(AppSetting, {"key": FALLBACK_ORDER_KEY, "user_id": user_id}) if user_id is not None else None
+    row = (
+        await session.get(AppSetting, {"key": FALLBACK_ORDER_KEY, "user_id": user_id})
+        if user_id is not None
+        else None
+    )
     allowed = set(settings.model_list)
     if row and isinstance(row.value, list):
         cleaned = list(

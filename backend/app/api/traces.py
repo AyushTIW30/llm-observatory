@@ -31,7 +31,9 @@ def _prompt_preview(messages: list) -> str:
 
 
 async def _find(session: AsyncSession, trace_id: uuid.UUID, user_id: int) -> Trace:
-    if trace := await session.scalar(select(Trace).where(Trace.id == trace_id, Trace.user_id == user_id)):
+    if trace := await session.scalar(
+        select(Trace).where(Trace.id == trace_id, Trace.user_id == user_id)
+    ):
         return trace
     raise HTTPException(404, "Trace not found. A new trace can take a moment to be saved.")
 
