@@ -34,7 +34,7 @@ async def _run(
     chain: list[str],
     messages: list[Message],
     evaluate: bool,
-    settings: Settings,
+    settings: Settings, user_id: int,
 ) -> LLMResult:
     plain = [m.model_dump() for m in messages]
     attempts = await run_chain(chain, plain, settings)
@@ -44,6 +44,7 @@ async def _run(
         "request_id": str(request_id),
         "messages": plain,
         "result": result.model_dump(mode="json"),
+        "user_id": user_id,
     }
     if evaluate and result.status == "success" and settings.judge_model:
         payload["evaluation"] = {"id": str(uuid.uuid4()), "judge_model": settings.judge_model}
@@ -52,9 +53,9 @@ async def _run(
 
 
 @router.get("/models")
-async def models(session: Session, _user: CurrentUser) -> dict:
+async def models(session: Session, user: CurrentUser) -> dict:
     settings = get_settings()
-    fallback_order, _ = await get_fallback_order(session, settings)
+    fallback_order, _ = await get_fallback_order(session, settings, user.id)
     return {
         "models": settings.model_list,
         "fallback_order": fallback_order,
@@ -64,17 +65,19 @@ async def models(session: Session, _user: CurrentUser) -> dict:
 
 
 @router.post("/chat", response_model=LLMResult)
-async def chat(body: ChatRequest, session: Session, _caller: RateLimitedCaller) -> LLMResult:
+async def chat(body: ChatRequest, session: Session, caller: RateLimitedCaller) -> LLMResult:
     settings = get_settings()
-    fallback_order, _ = await get_fallback_order(session, settings)
+    fallback_order, _ = await get_fallback_order(session, settings, caller.user_id)
     first = body.model or next(iter(fallback_order or settings.model_list), None)
     _check_models([first] if first else [], settings)
     chain = list(dict.fromkeys([first, *fallback_order]))
-    return await _run("chat", uuid.uuid4(), chain, body.messages, body.evaluate, settings)
+    return await _run(
+        "chat", uuid.uuid4(), chain, body.messages, body.evaluate, settings, caller.user_id
+    )
 
 
 @router.post("/compare", response_model=CompareResponse)
-async def compare(body: CompareRequest, _caller: RateLimitedCaller) -> CompareResponse:
+async def compare(body: CompareRequest, caller: RateLimitedCaller) -> CompareResponse:
     settings = get_settings()
     if len(set(body.models)) != len(body.models):
         raise HTTPException(422, "Each model can only be listed once")
@@ -82,7 +85,15 @@ async def compare(body: CompareRequest, _caller: RateLimitedCaller) -> CompareRe
     request_id = uuid.uuid4()
     results = await asyncio.gather(
         *(
-            _run("compare", request_id, [model], body.messages, body.evaluate, settings)
+            _run(
+                "compare",
+                request_id,
+                [model],
+                body.messages,
+                body.evaluate,
+                settings,
+                caller.user_id,
+            )
             for model in body.models
         )
     )

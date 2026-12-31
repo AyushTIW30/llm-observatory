@@ -139,12 +139,20 @@ async def seed_demo_traces(*, reset: bool = False, count: int = 42) -> int:
     now = datetime.now(UTC)
 
     async with SessionLocal() as session:
-        await ensure_demo_user(session, settings)
+        demo_user = await ensure_demo_user(session, settings)
+        if demo_user is None:
+            raise RuntimeError("Demo user credentials must be configured to seed demo traces")
         if reset:
-            await session.execute(delete(Trace).where(Trace.is_demo.is_(True)))
+            await session.execute(
+                delete(Trace).where(
+                    Trace.is_demo.is_(True), Trace.user_id == demo_user.id
+                )
+            )
             await session.commit()
         existing = await session.scalar(
-            select(func.count(Trace.id)).where(Trace.is_demo.is_(True))
+            select(func.count(Trace.id)).where(
+                Trace.is_demo.is_(True), Trace.user_id == demo_user.id
+            )
         ) or 0
         if existing > 0 and not reset:
             logger.info("Demo traces already present (%d); skipping seed", existing)
@@ -269,6 +277,7 @@ async def seed_demo_traces(*, reset: bool = False, count: int = 42) -> int:
             trace_id = uuid.UUID(int=rng.getrandbits(128), version=4)
             trace = Trace(
                 id=trace_id,
+                user_id=demo_user.id,
                 request_id=uuid.UUID(int=rng.getrandbits(128), version=4),
                 kind=kind,
                 messages=[{"role": "user", "content": prompt}],

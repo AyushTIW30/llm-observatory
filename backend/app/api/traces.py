@@ -30,8 +30,10 @@ def _prompt_preview(messages: list) -> str:
     return "(empty prompt)"
 
 
-async def _find(session: AsyncSession, trace_id: uuid.UUID) -> Trace:
-    if trace := await session.get(Trace, trace_id):
+async def _find(session: AsyncSession, trace_id: uuid.UUID, user_id: int) -> Trace:
+    if trace := await session.scalar(
+        select(Trace).where(Trace.id == trace_id, Trace.user_id == user_id)
+    ):
         return trace
     raise HTTPException(404, "Trace not found. A new trace can take a moment to be saved.")
 
@@ -39,7 +41,7 @@ async def _find(session: AsyncSession, trace_id: uuid.UUID) -> Trace:
 @router.get("", response_model=TraceListOut)
 async def list_traces(
     session: Session,
-    _user: CurrentUser,
+    user: CurrentUser,
     status: Literal["success", "failed"] | None = Query(default=None),
     kind: Literal["chat", "compare"] | None = Query(default=None),
     model: str | None = Query(default=None, max_length=200),
@@ -49,7 +51,7 @@ async def list_traces(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> TraceListOut:
-    filters = []
+    filters = [Trace.user_id == user.id]
     if status is not None:
         filters.append(Trace.status == status)
     if kind is not None:
@@ -121,13 +123,13 @@ async def list_traces(
 
 
 @router.get("/{trace_id}", response_model=TraceOut)
-async def get_trace(trace_id: uuid.UUID, session: Session, _user: CurrentUser):
-    return await _find(session, trace_id)
+async def get_trace(trace_id: uuid.UUID, session: Session, user: CurrentUser):
+    return await _find(session, trace_id, user.id)
 
 
 @router.post("/{trace_id}/evaluate", response_model=EvaluationOut, status_code=202)
-async def evaluate(trace_id: uuid.UUID, session: Session, _user: CurrentUser):
-    trace = await _find(session, trace_id)
+async def evaluate(trace_id: uuid.UUID, session: Session, user: CurrentUser):
+    trace = await _find(session, trace_id, user.id)
     judge_model = get_settings().judge_model
     if not judge_model:
         raise HTTPException(503, "No judge model configured. Set JUDGE_MODEL in .env.")

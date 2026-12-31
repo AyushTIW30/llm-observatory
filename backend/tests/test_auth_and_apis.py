@@ -3,7 +3,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.models import Attempt, Trace
+from app.core.security import create_access_token
+from app.models import Attempt, Trace, User
 
 PRIMARY, BACKUP, UNPRICED = (
     "openai/gpt-6.1-terra",
@@ -146,12 +147,13 @@ async def test_fallback_order_persisted_and_used_by_chat(client, settings):
     assert [a["model"] for a in second["attempts"]][-1] == UNPRICED
 
 
-async def test_traces_list_filters_and_pagination(client, sessions):
+async def test_traces_list_filters_and_pagination(client, sessions, demo_user):
     now = datetime.now(UTC)
     async with sessions() as session:
         for i in range(5):
             trace = Trace(
                 id=uuid.uuid4(),
+                user_id=demo_user.id,
                 request_id=uuid.uuid4(),
                 kind="compare" if i == 4 else "chat",
                 messages=[
@@ -206,7 +208,7 @@ async def test_traces_list_filters_and_pagination(client, sessions):
     assert by_kind["total"] == 1
 
 
-async def test_metrics_aggregation(client, sessions):
+async def test_metrics_aggregation(client, sessions, demo_user):
     now = datetime.now(UTC)
     latencies = [100, 200, 300, 400, 1000]
     async with sessions() as session:
@@ -215,6 +217,7 @@ async def test_metrics_aggregation(client, sessions):
             session.add(
                 Trace(
                     id=uuid.uuid4(),
+                    user_id=demo_user.id,
                     request_id=uuid.uuid4(),
                     kind="chat",
                     messages=[{"role": "user", "content": f"m{i}"}],
@@ -247,3 +250,57 @@ async def test_metrics_aggregation(client, sessions):
     no_demo = (await client.get("/metrics?days=7&include_demo=false")).json()
     assert no_demo["total_requests"] == 4
     assert no_demo["demo_requests"] == 0
+
+
+async def test_inactive_user_jwt_is_rejected(anon_client, sessions, demo_user, settings):
+    async with sessions() as session:
+        demo_user.status = "suspended"
+        session.add(demo_user)
+        await session.commit()
+    token = create_access_token(demo_user.id, demo_user.email, settings)
+    response = await anon_client.get(
+        "/auth/me", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status_code == 401
+
+
+async def test_inactive_user_api_key_is_rejected(anon_client, sessions, auth_headers, demo_user):
+    created = await anon_client.post(
+        "/settings/api-keys", json={"name": "inactive"}, headers=auth_headers
+    )
+    assert created.status_code == 201
+    raw_key = created.json()["key"]
+    async with sessions() as session:
+        demo_user.status = "suspended"
+        session.add(demo_user)
+        await session.commit()
+    response = await anon_client.post("/chat", json=ASK, headers={"X-API-Key": raw_key})
+    assert response.status_code == 401
+
+
+async def test_trace_list_is_isolated_by_user(client, sessions, demo_user):
+    async with sessions() as session:
+        other = User(email="other@example.com", password_hash="unused")
+        session.add(other)
+        await session.flush()
+        session.add(
+            Trace(
+                id=uuid.uuid4(),
+                user_id=other.id,
+                request_id=uuid.uuid4(),
+                kind="chat",
+                messages=[{"role": "user", "content": "private"}],
+                output="private",
+                model=PRIMARY,
+                status="success",
+                input_tokens=1,
+                output_tokens=1,
+                latency_ms=1,
+                is_mock=True,
+                is_demo=False,
+            )
+        )
+        await session.commit()
+    response = await client.get("/traces")
+    assert response.status_code == 200
+    assert all(item["prompt_preview"] != "private" for item in response.json()["items"])

@@ -1,12 +1,47 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=256)
+
+class RegisterRequest(LoginRequest):
+    password: str = Field(min_length=12, max_length=256)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if not any(c.islower() for c in value):
+            raise ValueError("Password must contain a lowercase letter")
+        if not any(c.isupper() for c in value):
+            raise ValueError("Password must contain an uppercase letter")
+        if not any(c.isdigit() for c in value):
+            raise ValueError("Password must contain a digit")
+        return value
+
+class TokenRequest(BaseModel):
+    token: str = Field(min_length=20)
+
+class PasswordResetRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=20)
+    password: str = Field(min_length=12, max_length=256)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if not any(c.islower() for c in value):
+            raise ValueError("Password must contain a lowercase letter")
+        if not any(c.isupper() for c in value):
+            raise ValueError("Password must contain an uppercase letter")
+        if not any(c.isdigit() for c in value):
+            raise ValueError("Password must contain a digit")
+        return value
 
 
 class UserOut(BaseModel):

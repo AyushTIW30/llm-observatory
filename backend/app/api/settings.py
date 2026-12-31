@@ -74,9 +74,9 @@ async def revoke_api_key(key_id: uuid.UUID, session: Session, user: CurrentUser)
 
 
 @router.get("/fallback", response_model=FallbackSettingsOut)
-async def read_fallback(session: Session, _user: CurrentUser) -> FallbackSettingsOut:
+async def read_fallback(session: Session, user: CurrentUser) -> FallbackSettingsOut:
     settings = get_settings()
-    order, updated_at = await get_fallback_order(session, settings)
+    order, updated_at = await get_fallback_order(session, settings, user.id)
     return FallbackSettingsOut(
         fallback_order=order,
         available_models=settings.model_list,
@@ -89,7 +89,7 @@ async def read_fallback(session: Session, _user: CurrentUser) -> FallbackSetting
 
 @router.put("/fallback", response_model=FallbackSettingsOut)
 async def update_fallback(
-    body: FallbackSettingsUpdate, session: Session, _user: CurrentUser
+    body: FallbackSettingsUpdate, session: Session, user: CurrentUser
 ) -> FallbackSettingsOut:
     settings = get_settings()
     if not settings.model_list:
@@ -98,7 +98,7 @@ async def update_fallback(
         raise HTTPException(422, "Each model can only be listed once")
     if unknown := [m for m in body.fallback_order if m not in settings.model_list]:
         raise HTTPException(422, f"Unknown model: {', '.join(unknown)}")
-    updated_at = await save_fallback_order(session, body.fallback_order)
+    updated_at = await save_fallback_order(session, body.fallback_order, user.id)
     return FallbackSettingsOut(
         fallback_order=body.fallback_order,
         available_models=settings.model_list,

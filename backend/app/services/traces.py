@@ -33,6 +33,7 @@ async def save_trace(session: AsyncSession, payload: dict) -> None:
     result = LLMResult.model_validate(payload["result"])
     trace = Trace(
         id=trace_id,
+        user_id=int(payload["user_id"]),
         request_id=uuid.UUID(payload["request_id"]),
         kind=payload["kind"],
         messages=payload["messages"],

@@ -11,6 +11,9 @@ class Trace(Base):
     __tablename__ = "traces"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     request_id: Mapped[uuid.UUID] = mapped_column(index=True)
     kind: Mapped[str] = mapped_column(String(16))
     messages: Mapped[list] = mapped_column(JSON)

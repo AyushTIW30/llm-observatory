@@ -31,7 +31,7 @@ def _percentile(sorted_values: list[int], pct: float) -> float | None:
 @router.get("", response_model=MetricsOut)
 async def get_metrics(
     session: Session,
-    _user: CurrentUser,
+    user: CurrentUser,
     days: int = Query(default=14, ge=1, le=90),
     include_demo: bool = Query(default=True),
 ) -> MetricsOut:
@@ -39,7 +39,8 @@ async def get_metrics(
     start_day = (now - timedelta(days=days - 1)).date()
     since = datetime(start_day.year, start_day.month, start_day.day, tzinfo=UTC)
 
-    total_all_time = await session.scalar(select(func.count(Trace.id))) or 0
+    ownership = Trace.user_id == user.id
+    total_all_time = await session.scalar(select(func.count(Trace.id)).where(ownership)) or 0
 
     query = select(
         Trace.model,
@@ -48,7 +49,7 @@ async def get_metrics(
         Trace.latency_ms,
         Trace.is_demo,
         Trace.created_at,
-    ).where(Trace.created_at >= since)
+    ).where(Trace.created_at >= since, ownership)
     if not include_demo:
         query = query.where(Trace.is_demo.is_(False))
 

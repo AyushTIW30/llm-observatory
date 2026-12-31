@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     # Auth & rate limiting
     jwt_secret: str = "dev-only-insecure-secret-change-in-env"
+    credential_encryption_key: str = ""
     jwt_expire_minutes: int = 1440
     demo_user_email: str = "demo@observatory.local"
     demo_user_password: str = "observatory-demo"
