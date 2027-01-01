@@ -10,6 +10,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_session
 from app.models import User
 from app.schemas.llm import ChatRequest, CompareRequest, CompareResponse, LLMResult, Message
+from app.services.credentials import get_credentials
 from app.services.dispatch import record_trace
 from app.services.gateway import run_chain
 from app.services.settings import get_fallback_order
@@ -34,10 +35,12 @@ async def _run(
     chain: list[str],
     messages: list[Message],
     evaluate: bool,
-    settings: Settings, user_id: int,
+    settings: Settings,
+    user_id: int,
+    credentials: dict[str, str],
 ) -> LLMResult:
     plain = [m.model_dump() for m in messages]
-    attempts = await run_chain(chain, plain, settings)
+    attempts = await run_chain(chain, plain, settings, credentials=credentials)
     result = build_result(uuid.uuid4(), attempts, settings.mock_llm)
     payload = {
         "kind": kind,
@@ -71,18 +74,30 @@ async def chat(body: ChatRequest, session: Session, caller: RateLimitedCaller) -
     first = body.model or next(iter(fallback_order or settings.model_list), None)
     _check_models([first] if first else [], settings)
     chain = list(dict.fromkeys([first, *fallback_order]))
+    credentials = await get_credentials(session, caller.user_id)
     return await _run(
-        "chat", uuid.uuid4(), chain, body.messages, body.evaluate, settings, caller.user_id
+        "chat",
+        uuid.uuid4(),
+        chain,
+        body.messages,
+        body.evaluate,
+        settings,
+        caller.user_id,
+        credentials,
     )
 
 
 @router.post("/compare", response_model=CompareResponse)
-async def compare(body: CompareRequest, caller: RateLimitedCaller) -> CompareResponse:
+async def compare(
+    body: CompareRequest, session: Session, caller: RateLimitedCaller
+) -> CompareResponse:
     settings = get_settings()
     if len(set(body.models)) != len(body.models):
         raise HTTPException(422, "Each model can only be listed once")
     _check_models(body.models, settings)
     request_id = uuid.uuid4()
+    # Read once, before the parallel calls: one session cannot run concurrent queries.
+    credentials = await get_credentials(session, caller.user_id)
     results = await asyncio.gather(
         *(
             _run(
@@ -93,6 +108,7 @@ async def compare(body: CompareRequest, caller: RateLimitedCaller) -> CompareRes
                 body.evaluate,
                 settings,
                 caller.user_id,
+                credentials,
             )
             for model in body.models
         )

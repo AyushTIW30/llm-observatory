@@ -36,8 +36,8 @@ export interface Attempt {
   status: "success" | "failed";
   output: string | null;
   error: string | null;
-  input_tokens: number;
-  output_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
   cost: number | null;
   latency_ms: number;
 }
@@ -62,8 +62,8 @@ export interface TraceSummary {
   model: string;
   status: "success" | "failed" | string;
   error: string | null;
-  input_tokens: number;
-  output_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
   cost: number | null;
   latency_ms: number;
   is_mock: boolean;
@@ -82,8 +82,8 @@ export interface TraceDetail {
   model: string;
   status: "success" | "failed" | string;
   error: string | null;
-  input_tokens: number;
-  output_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
   cost: number | null;
   latency_ms: number;
   is_mock: boolean;
@@ -149,8 +149,8 @@ export interface CompareResultItem {
   status: "success" | "failed";
   output: string | null;
   error: string | null;
-  input_tokens: number;
-  output_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
   cost: number | null;
   latency_ms: number;
   is_mock: boolean;

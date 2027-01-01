@@ -118,23 +118,16 @@ curl -s -X PUT http://localhost:8000/settings/fallback \
 
 ## Using Real Provider Keys
 
-By default, `MOCK_LLM=true` so no provider key is required. To call live models:
+Each user saves their own provider keys, which are stored encrypted. Server-wide provider keys are not used.
 
-1. Edit `.env` (never commit `.env` or real keys):
+1. Generate an encryption key and put it in `.env` as `CREDENTIAL_ENCRYPTION_KEY`:
    ```sh
-   MOCK_LLM=false
-   OPENAI_API_KEY=sk-...
-   ANTHROPIC_API_KEY=sk-ant-...
-   GEMINI_API_KEY=...
-   GROQ_API_KEY=...
-   OPENROUTER_API_KEY=...
+   python -c "import os,base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
    ```
-2. Set `MODELS`, `FALLBACK_MODELS`, and `JUDGE_MODEL` to LiteLLM model names (`provider/model`) that your keys can access.
-3. Restart the backend and worker:
-   ```sh
-   docker compose up -d --build backend worker
-   ```
-4. Confirm provider status (`Configured` / `Not set`) in **Settings**. Raw provider keys are never sent to the browser.
+   Keep it safe. If it changes, saved provider keys can no longer be read.
+2. Set `MOCK_LLM=false`, and set `MODELS`, `FALLBACK_MODELS` and `JUDGE_MODEL`.
+3. Restart: `docker compose up -d --build backend worker`
+4. Log in and save your key with `PUT /settings/providers/{provider}` (try it at http://localhost:8000/docs).
 
 ## Checks & CI
 

@@ -18,11 +18,7 @@ async def get_fallback_order(
     )
     allowed = set(settings.model_list)
     if row and isinstance(row.value, list):
-        cleaned = list(
-            dict.fromkeys(
-                m for m in row.value if isinstance(m, str) and m in allowed
-            )
-        )
+        cleaned = list(dict.fromkeys(m for m in row.value if isinstance(m, str) and m in allowed))
         if cleaned:
             return cleaned, row.updated_at
     default_order = settings.fallback_list or settings.model_list

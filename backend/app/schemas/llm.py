@@ -30,8 +30,8 @@ class AttemptOut(BaseModel):
     status: Literal["success", "failed"]
     output: str | None = None
     error: str | None = None
-    input_tokens: int = 0
-    output_tokens: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
     cost: float | None = None
     latency_ms: int = 0
 
@@ -56,8 +56,8 @@ class LLMResult(BaseModel):
     status: Literal["success", "failed"]
     output: str | None = None
     error: str | None = None
-    input_tokens: int = 0
-    output_tokens: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
     cost: float | None = None
     latency_ms: int = 0
     is_mock: bool = False
@@ -80,8 +80,8 @@ class TraceOut(BaseModel):
     model: str
     status: str
     error: str | None
-    input_tokens: int
-    output_tokens: int
+    input_tokens: int | None
+    output_tokens: int | None
     cost: float | None
     latency_ms: int
     is_mock: bool
@@ -99,8 +99,8 @@ class TraceSummaryOut(BaseModel):
     model: str
     status: str
     error: str | None
-    input_tokens: int
-    output_tokens: int
+    input_tokens: int | None
+    output_tokens: int | None
     cost: float | None
     latency_ms: int
     is_mock: bool
