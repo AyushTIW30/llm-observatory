@@ -14,6 +14,7 @@ from app.services.dispatch import record_trace
 from app.services.gateway import run_chain
 from app.services.settings import get_fallback_order
 from app.services.traces import build_result
+from app.services.credentials import get_credentials
 
 router = APIRouter(tags=["llm"])
 Session = Annotated[AsyncSession, Depends(get_session)]
@@ -34,10 +35,11 @@ async def _run(
     chain: list[str],
     messages: list[Message],
     evaluate: bool,
-    settings: Settings, user_id: int,
+    settings: Settings, user_id: int, session: AsyncSession,
 ) -> LLMResult:
     plain = [m.model_dump() for m in messages]
-    attempts = await run_chain(chain, plain, settings)
+    credentials = await get_credentials(session, user_id)
+    attempts = await run_chain(chain, plain, settings, credentials=credentials)
     result = build_result(uuid.uuid4(), attempts, settings.mock_llm)
     payload = {
         "kind": kind,
@@ -72,12 +74,12 @@ async def chat(body: ChatRequest, session: Session, caller: RateLimitedCaller) -
     _check_models([first] if first else [], settings)
     chain = list(dict.fromkeys([first, *fallback_order]))
     return await _run(
-        "chat", uuid.uuid4(), chain, body.messages, body.evaluate, settings, caller.user_id
+        "chat", uuid.uuid4(), chain, body.messages, body.evaluate, settings, caller.user_id, session
     )
 
 
 @router.post("/compare", response_model=CompareResponse)
-async def compare(body: CompareRequest, caller: RateLimitedCaller) -> CompareResponse:
+async def compare(body: CompareRequest, session: Session, caller: RateLimitedCaller) -> CompareResponse:
     settings = get_settings()
     if len(set(body.models)) != len(body.models):
         raise HTTPException(422, "Each model can only be listed once")
@@ -93,6 +95,7 @@ async def compare(body: CompareRequest, caller: RateLimitedCaller) -> CompareRes
                 body.evaluate,
                 settings,
                 caller.user_id,
+                session,
             )
             for model in body.models
         )

@@ -94,3 +94,17 @@ class FallbackSettingsOut(BaseModel):
 
 class FallbackSettingsUpdate(BaseModel):
     fallback_order: list[str] = Field(min_length=1, max_length=50)
+
+class ProviderCredentialCreate(BaseModel):
+    provider: str = Field(min_length=2, max_length=64)
+    api_key: str = Field(min_length=8, max_length=4096)
+
+class ProviderCredentialOut(BaseModel):
+    id: uuid.UUID
+    provider: str
+    masked_key: str
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

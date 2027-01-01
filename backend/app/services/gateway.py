@@ -53,7 +53,7 @@ def _mock_completion(model: str, messages: list[dict], settings: Settings, judge
     return f"[MOCK {model}] This is a simulated answer to: {messages[-1]['content'][:200]}"
 
 
-async def _call(model: str, messages: list[dict], settings: Settings, judge: bool) -> Completion:
+async def _call(model: str, messages: list[dict], settings: Settings, judge: bool, credentials: dict[str, str] | None = None) -> Completion:
     if settings.mock_llm:
         output = _mock_completion(model, messages, settings, judge)
         prompt_length = sum(len(m["content"]) for m in messages)
@@ -61,7 +61,7 @@ async def _call(model: str, messages: list[dict], settings: Settings, judge: boo
     response = await litellm.acompletion(
         model=model,
         messages=messages,
-        api_key=settings.api_key_for(model),
+        api_key=(credentials or {}).get(model.split("/", 1)[0]),
         timeout=settings.llm_timeout_seconds,
         num_retries=0,  # retries happen here, so that each one is recorded
     )
@@ -94,7 +94,7 @@ def _safe_error(error: BaseException, settings: Settings) -> str:
 
 
 async def run_chain(
-    models: list[str], messages: list[dict], settings: Settings, *, judge: bool = False
+    models: list[str], messages: list[dict], settings: Settings, *, judge: bool = False, credentials: dict[str, str] | None = None
 ) -> list[AttemptOut]:
     """Try each model in order. Returns every attempt; the last one is the outcome."""
     attempts: list[AttemptOut] = []
@@ -103,7 +103,7 @@ async def run_chain(
             started = time.perf_counter()
             try:
                 async with asyncio.timeout(settings.llm_timeout_seconds):
-                    result = await _call(model, messages, settings, judge)
+                    result = await _call(model, messages, settings, judge, credentials)
             except Exception as error:
                 attempts.append(
                     AttemptOut(
