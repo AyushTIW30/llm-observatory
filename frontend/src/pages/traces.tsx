@@ -285,7 +285,7 @@ export function TracesPage() {
                     </td>
                     <td className="mono-cell">{formatLatency(trace.latency_ms)}</td>
                     <td className="mono-cell">
-                      {trace.input_tokens + trace.output_tokens > 0
+                      {trace.input_tokens !== null && trace.output_tokens !== null
                         ? (trace.input_tokens + trace.output_tokens).toLocaleString()
                         : "—"}
                     </td>
@@ -384,8 +384,8 @@ export function TracesPage() {
                 <div>
                   <span>TOKENS</span>
                   <strong>
-                    {detail.input_tokens.toLocaleString()} in ·{" "}
-                    {detail.output_tokens.toLocaleString()} out
+                    {detail.input_tokens?.toLocaleString() ?? "—"} in ·{" "}
+                    {detail.output_tokens?.toLocaleString() ?? "—"} out
                   </strong>
                 </div>
                 <div>

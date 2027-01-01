@@ -35,10 +35,11 @@ async def _run(
     chain: list[str],
     messages: list[Message],
     evaluate: bool,
-    settings: Settings, user_id: int, session: AsyncSession,
+    settings: Settings,
+    user_id: int,
+    credentials: dict[str, str],
 ) -> LLMResult:
     plain = [m.model_dump() for m in messages]
-    credentials = await get_credentials(session, user_id)
     attempts = await run_chain(chain, plain, settings, credentials=credentials)
     result = build_result(uuid.uuid4(), attempts, settings.mock_llm)
     payload = {
@@ -73,8 +74,16 @@ async def chat(body: ChatRequest, session: Session, caller: RateLimitedCaller) -
     first = body.model or next(iter(fallback_order or settings.model_list), None)
     _check_models([first] if first else [], settings)
     chain = list(dict.fromkeys([first, *fallback_order]))
+    credentials = await get_credentials(session, caller.user_id)
     return await _run(
-        "chat", uuid.uuid4(), chain, body.messages, body.evaluate, settings, caller.user_id, session
+        "chat",
+        uuid.uuid4(),
+        chain,
+        body.messages,
+        body.evaluate,
+        settings,
+        caller.user_id,
+        credentials,
     )
 
 
@@ -85,6 +94,8 @@ async def compare(body: CompareRequest, session: Session, caller: RateLimitedCal
         raise HTTPException(422, "Each model can only be listed once")
     _check_models(body.models, settings)
     request_id = uuid.uuid4()
+    # Read once, before the parallel calls: one session cannot run concurrent queries.
+    credentials = await get_credentials(session, caller.user_id)
     results = await asyncio.gather(
         *(
             _run(
@@ -95,7 +106,7 @@ async def compare(body: CompareRequest, session: Session, caller: RateLimitedCal
                 body.evaluate,
                 settings,
                 caller.user_id,
-                session,
+                credentials,
             )
             for model in body.models
         )

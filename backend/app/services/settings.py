@@ -4,7 +4,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models import AppSetting
-
 FALLBACK_ORDER_KEY = "fallback_order"
 
 

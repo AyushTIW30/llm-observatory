@@ -21,8 +21,8 @@ class Trace(Base):
     model: Mapped[str] = mapped_column(String(200), index=True)
     status: Mapped[str] = mapped_column(String(16), index=True)
     error: Mapped[str | None] = mapped_column(Text)
-    input_tokens: Mapped[int] = mapped_column(default=0)
-    output_tokens: Mapped[int] = mapped_column(default=0)
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
     cost: Mapped[float | None] = mapped_column(Float)
     latency_ms: Mapped[int] = mapped_column(default=0)
     is_mock: Mapped[bool] = mapped_column(default=False)
@@ -52,8 +52,8 @@ class Attempt(Base):
     status: Mapped[str] = mapped_column(String(16))
     output: Mapped[str | None] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
-    input_tokens: Mapped[int] = mapped_column(default=0)
-    output_tokens: Mapped[int] = mapped_column(default=0)
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
     cost: Mapped[float | None] = mapped_column(Float)
     latency_ms: Mapped[int] = mapped_column(default=0)
 

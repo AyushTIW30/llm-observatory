@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models import Evaluation, Trace
+from app.services.credentials import get_credentials
 from app.services.gateway import run_chain
 
 PROMPT = """You grade an AI answer. The user message is JSON with "conversation" and "answer".
@@ -35,6 +36,8 @@ async def evaluate(session: AsyncSession, evaluation_id: uuid.UUID, settings: Se
     if evaluation is None or evaluation.status != "pending":
         return
     trace = await session.get(Trace, evaluation.trace_id)
+    # Always the trace owner's keys. Looked up here so no key goes through the task queue.
+    credentials = await get_credentials(session, trace.user_id)
     messages = [
         {"role": "system", "content": PROMPT},
         {
@@ -45,7 +48,9 @@ async def evaluate(session: AsyncSession, evaluation_id: uuid.UUID, settings: Se
     costs: list[float] = []
     error = "No response from the judge model"
     for _ in range(2):  # one more try if the reply is not valid JSON
-        attempts = await run_chain([evaluation.judge_model], messages, settings, judge=True)
+        attempts = await run_chain(
+            [evaluation.judge_model], messages, settings, judge=True, credentials=credentials
+        )
         costs += [a.cost for a in attempts if a.cost is not None]
         last = attempts[-1]
         if last.status == "failed":

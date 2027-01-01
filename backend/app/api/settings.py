@@ -13,7 +13,8 @@ from app.core.security import generate_api_key
 from app.models import ApiKey, User, ProviderCredential
 from app.core.credentials import encrypt_provider_key, decrypt_provider_key
 from app.schemas.auth import ProviderCredentialCreate, ProviderCredentialOut
-from app.services.credentials import PROVIDERS, mask_key
+from app.services.credentials import PROVIDERS, mask_key, try_decrypt
+from app.services.provider_check import check_key
 from app.schemas.auth import (
     ApiKeyCreate,
     ApiKeyCreatedOut,
@@ -29,10 +30,21 @@ CurrentUser = Annotated[User, Depends(require_user)]
 
 @router.get("/providers", response_model=list[ProviderCredentialOut])
 async def list_providers(session: Session, user: CurrentUser):
-    rows = list(await session.scalars(select(ProviderCredential).where(ProviderCredential.user_id == user.id)))
-    return [ProviderCredentialOut(id=r.id, provider=r.provider,
-        masked_key=mask_key(decrypt_provider_key(r.encrypted_key, r.nonce)), status=r.status,
-        created_at=r.created_at, updated_at=r.updated_at) for r in rows]
+    rows = await session.scalars(
+        select(ProviderCredential).where(ProviderCredential.user_id == user.id)
+    )
+    items = []
+    for row in rows:
+        key = try_decrypt(row)
+        items.append(ProviderCredentialOut(
+            id=row.id,
+            provider=row.provider,
+            masked_key=mask_key(key) if key else "********",
+            status=row.status if key else "unreadable",
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        ))
+    return items
 
 @router.put("/providers/{provider}", response_model=ProviderCredentialOut)
 async def connect_provider(provider: str, body: ProviderCredentialCreate, session: Session, user: CurrentUser):
@@ -60,20 +72,23 @@ async def delete_provider(provider: str, session: Session, user: CurrentUser):
 
 @router.post("/providers/{provider}/test")
 async def test_provider(provider: str, session: Session, user: CurrentUser):
+    provider = provider.lower()
+    # No status filter: a key marked invalid can be tested again.
     row = await session.scalar(select(ProviderCredential).where(
-        ProviderCredential.user_id == user.id, ProviderCredential.provider == provider.lower(),
-        ProviderCredential.status == "active"))
+        ProviderCredential.user_id == user.id, ProviderCredential.provider == provider))
     if row is None:
         raise HTTPException(404, "Provider credential not found")
-    # Presence and decryptability are validated without returning or logging the secret.
     try:
-        decrypt_provider_key(row.encrypted_key, row.nonce)
+        api_key = decrypt_provider_key(row.encrypted_key, row.nonce)
     except Exception:
-        row.status = "invalid"
+        connected, message = False, "The saved key cannot be read. Add it again."
+    else:
+        connected, message = await check_key(provider, api_key)
+    # None means we could not tell, so the saved status stays as it was.
+    if connected is not None:
+        row.status = "active" if connected else "invalid"
         await session.commit()
-        return {"provider": provider.lower(), "connected": False}
-    return {"provider": provider.lower(), "connected": True}
-
+    return {"provider": provider, "connected": connected, "message": message}
 
 @router.get("/api-keys", response_model=list[ApiKeyOut])
 async def list_api_keys(session: Session, user: CurrentUser):

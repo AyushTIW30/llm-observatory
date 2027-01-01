@@ -249,7 +249,7 @@ export function ComparePage() {
                         <div>
                           <span>TOKENS</span>
                           <strong>
-                            {result.input_tokens + result.output_tokens > 0
+                            {result.input_tokens !== null && result.output_tokens !== null
                               ? (result.input_tokens + result.output_tokens).toLocaleString()
                               : "—"}
                           </strong>

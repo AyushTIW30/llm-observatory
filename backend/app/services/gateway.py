@@ -30,11 +30,15 @@ RETRYABLE = (
 @dataclass
 class Completion:
     output: str
-    input_tokens: int
-    output_tokens: int
+    input_tokens: int | None
+    output_tokens: int | None
 
 
 class MockProviderError(ConnectionError):
+    pass
+
+
+class MissingCredentialError(Exception):
     pass
 
 
@@ -58,23 +62,33 @@ async def _call(model: str, messages: list[dict], settings: Settings, judge: boo
         output = _mock_completion(model, messages, settings, judge)
         prompt_length = sum(len(m["content"]) for m in messages)
         return Completion(output, max(1, prompt_length // 4), max(1, len(output) // 4))
+    provider = model.split("/", 1)[0]
+    api_key = (credentials or {}).get(provider)
+    if not api_key:
+        # Never call without a key: LiteLLM would use the server's environment variables.
+        raise MissingCredentialError(f"No {provider} API key is connected for this user")
     response = await litellm.acompletion(
         model=model,
         messages=messages,
-        api_key=(credentials or {}).get(model.split("/", 1)[0]),
+        api_key=api_key,
         timeout=settings.llm_timeout_seconds,
         num_retries=0,  # retries happen here, so that each one is recorded
     )
     usage = getattr(response, "usage", None)
+        # A real call always has prompt tokens, so 0 or nothing means usage was not reported.
+    prompt_tokens = getattr(usage, "prompt_tokens", None) or None
+    completion_tokens = getattr(usage, "completion_tokens", None) if prompt_tokens else None
     return Completion(
-        response.choices[0].message.content or "",
-        getattr(usage, "prompt_tokens", 0) or 0,
-        getattr(usage, "completion_tokens", 0) or 0,
+        response.choices[0].message.content or "", prompt_tokens, completion_tokens
     )
 
 
-def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float | None:
-    """Cost in USD, or None when pricing is unknown. Never raises."""
+def estimate_cost(
+    model: str, input_tokens: int | None, output_tokens: int | None
+) -> float | None:
+    """Cost in USD, or None when pricing or usage is unknown. Never raises."""
+    if input_tokens is None or output_tokens is None:
+        return None
     try:
         prompt, completion = litellm.cost_per_token(
             model=model, prompt_tokens=input_tokens, completion_tokens=output_tokens
@@ -85,11 +99,15 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float | 
         return None
 
 
-def _safe_error(error: BaseException, settings: Settings) -> str:
+def _safe_error(
+    error: BaseException, settings: Settings, credentials: dict[str, str] | None = None
+) -> str:
     text = str(error) or type(error).__name__
-    for name, value in settings:
-        if name.endswith("_api_key") and value:
-            text = text.replace(value, "[redacted]")
+    keys = list((credentials or {}).values())
+    keys += [value for name, value in settings if name.endswith("_api_key")]
+    for key in keys:
+        if key:
+            text = text.replace(key, "[redacted]")
     return f"{type(error).__name__}: {text}"[:1000]
 
 
@@ -110,7 +128,7 @@ async def run_chain(
                         seq=len(attempts) + 1,
                         model=model,
                         status="failed",
-                        error=_safe_error(error, settings),
+                        error=_safe_error(error, settings, credentials),
                         latency_ms=round((time.perf_counter() - started) * 1000),
                     )
                 )
