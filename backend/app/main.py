@@ -18,11 +18,15 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="LLM Observatory API", version="0.1.0", lifespan=lifespan)
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
     # FastAPI's default reply repeats what was sent, which can be an API key or password.
     detail = [{k: e[k] for k in ("type", "loc", "msg")} for e in error.errors()]
     return JSONResponse(status_code=422, content={"detail": detail})
+
+
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(llm.router)

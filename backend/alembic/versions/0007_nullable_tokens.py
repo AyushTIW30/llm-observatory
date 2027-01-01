@@ -9,8 +9,11 @@ down_revision = "0006"
 branch_labels = None
 depends_on = None
 
-COLUMNS = [(table, column) for table in ("traces", "attempts")
-           for column in ("input_tokens", "output_tokens")]
+COLUMNS = [
+    (table, column)
+    for table in ("traces", "attempts")
+    for column in ("input_tokens", "output_tokens")
+]
 
 
 def upgrade() -> None:

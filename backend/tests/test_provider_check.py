@@ -49,13 +49,17 @@ async def test_endpoint_updates_status(client, encryption_key, monkeypatch):
     async def status():
         return (await client.get("/settings/providers")).json()[0]["status"]
 
-    for code, connected, saved in ((401, False, "invalid"), (503, None, "invalid"),
-                                   (200, True, "active")):
+    for code, connected, saved in (
+        (401, False, "invalid"),
+        (503, None, "invalid"),
+        (200, True, "active"),
+    ):
         answer(monkeypatch, code, f"echo {KEY}")
         response = await client.post("/settings/providers/openai/test")
         assert response.json()["connected"] is connected
         assert KEY not in response.text
         assert await status() == saved
+
 
 def test_mask_key():
     assert mask_key("abcd1234") == "********"

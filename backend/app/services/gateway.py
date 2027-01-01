@@ -57,7 +57,13 @@ def _mock_completion(model: str, messages: list[dict], settings: Settings, judge
     return f"[MOCK {model}] This is a simulated answer to: {messages[-1]['content'][:200]}"
 
 
-async def _call(model: str, messages: list[dict], settings: Settings, judge: bool, credentials: dict[str, str] | None = None) -> Completion:
+async def _call(
+    model: str,
+    messages: list[dict],
+    settings: Settings,
+    judge: bool,
+    credentials: dict[str, str] | None = None,
+) -> Completion:
     if settings.mock_llm:
         output = _mock_completion(model, messages, settings, judge)
         prompt_length = sum(len(m["content"]) for m in messages)
@@ -75,17 +81,13 @@ async def _call(model: str, messages: list[dict], settings: Settings, judge: boo
         num_retries=0,  # retries happen here, so that each one is recorded
     )
     usage = getattr(response, "usage", None)
-        # A real call always has prompt tokens, so 0 or nothing means usage was not reported.
+    # A real call always has prompt tokens, so 0 or nothing means usage was not reported.
     prompt_tokens = getattr(usage, "prompt_tokens", None) or None
     completion_tokens = getattr(usage, "completion_tokens", None) if prompt_tokens else None
-    return Completion(
-        response.choices[0].message.content or "", prompt_tokens, completion_tokens
-    )
+    return Completion(response.choices[0].message.content or "", prompt_tokens, completion_tokens)
 
 
-def estimate_cost(
-    model: str, input_tokens: int | None, output_tokens: int | None
-) -> float | None:
+def estimate_cost(model: str, input_tokens: int | None, output_tokens: int | None) -> float | None:
     """Cost in USD, or None when pricing or usage is unknown. Never raises."""
     if input_tokens is None or output_tokens is None:
         return None
@@ -112,7 +114,12 @@ def _safe_error(
 
 
 async def run_chain(
-    models: list[str], messages: list[dict], settings: Settings, *, judge: bool = False, credentials: dict[str, str] | None = None
+    models: list[str],
+    messages: list[dict],
+    settings: Settings,
+    *,
+    judge: bool = False,
+    credentials: dict[str, str] | None = None,
 ) -> list[AttemptOut]:
     """Try each model in order. Returns every attempt; the last one is the outcome."""
     attempts: list[AttemptOut] = []

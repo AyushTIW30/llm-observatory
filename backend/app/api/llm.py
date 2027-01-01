@@ -10,11 +10,11 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_session
 from app.models import User
 from app.schemas.llm import ChatRequest, CompareRequest, CompareResponse, LLMResult, Message
+from app.services.credentials import get_credentials
 from app.services.dispatch import record_trace
 from app.services.gateway import run_chain
 from app.services.settings import get_fallback_order
 from app.services.traces import build_result
-from app.services.credentials import get_credentials
 
 router = APIRouter(tags=["llm"])
 Session = Annotated[AsyncSession, Depends(get_session)]
@@ -88,7 +88,9 @@ async def chat(body: ChatRequest, session: Session, caller: RateLimitedCaller) -
 
 
 @router.post("/compare", response_model=CompareResponse)
-async def compare(body: CompareRequest, session: Session, caller: RateLimitedCaller) -> CompareResponse:
+async def compare(
+    body: CompareRequest, session: Session, caller: RateLimitedCaller
+) -> CompareResponse:
     settings = get_settings()
     if len(set(body.models)) != len(body.models):
         raise HTTPException(422, "Each model can only be listed once")

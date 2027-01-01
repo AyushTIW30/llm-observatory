@@ -145,7 +145,6 @@ async def test_no_user_key_means_no_provider_call(settings, monkeypatch):
     assert attempt.status == "failed" and "No openai API key" in attempt.error
 
 
-
 async def test_user_key_is_redacted_from_errors(settings, monkeypatch):
     settings.mock_llm = False
 
@@ -159,7 +158,6 @@ async def test_user_key_is_redacted_from_errors(settings, monkeypatch):
     )
     assert "user-secret-key-value" not in attempt.error
     assert "[redacted]" in attempt.error
-
 
 
 async def test_missing_usage_is_unavailable_not_zero(client, settings, monkeypatch):

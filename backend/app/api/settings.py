@@ -8,25 +8,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_user
 from app.core.config import get_settings
+from app.core.credentials import decrypt_provider_key, encrypt_provider_key
 from app.core.db import get_session
 from app.core.security import generate_api_key
-from app.models import ApiKey, User, ProviderCredential
-from app.core.credentials import encrypt_provider_key, decrypt_provider_key
-from app.schemas.auth import ProviderCredentialCreate, ProviderCredentialOut
-from app.services.credentials import PROVIDERS, mask_key, try_decrypt
-from app.services.provider_check import check_key
+from app.models import ApiKey, ProviderCredential, User
 from app.schemas.auth import (
     ApiKeyCreate,
     ApiKeyCreatedOut,
     ApiKeyOut,
     FallbackSettingsOut,
     FallbackSettingsUpdate,
+    ProviderCredentialCreate,
+    ProviderCredentialOut,
 )
+from app.services.credentials import PROVIDERS, mask_key, try_decrypt
+from app.services.provider_check import check_key
 from app.services.settings import get_fallback_order, save_fallback_order
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 Session = Annotated[AsyncSession, Depends(get_session)]
 CurrentUser = Annotated[User, Depends(require_user)]
+
 
 @router.get("/providers", response_model=list[ProviderCredentialOut])
 async def list_providers(session: Session, user: CurrentUser):
@@ -36,46 +38,73 @@ async def list_providers(session: Session, user: CurrentUser):
     items = []
     for row in rows:
         key = try_decrypt(row)
-        items.append(ProviderCredentialOut(
-            id=row.id,
-            provider=row.provider,
-            masked_key=mask_key(key) if key else "********",
-            status=row.status if key else "unreadable",
-            created_at=row.created_at,
-            updated_at=row.updated_at,
-        ))
+        items.append(
+            ProviderCredentialOut(
+                id=row.id,
+                provider=row.provider,
+                masked_key=mask_key(key) if key else "********",
+                status=row.status if key else "unreadable",
+                created_at=row.created_at,
+                updated_at=row.updated_at,
+            )
+        )
     return items
 
+
 @router.put("/providers/{provider}", response_model=ProviderCredentialOut)
-async def connect_provider(provider: str, body: ProviderCredentialCreate, session: Session, user: CurrentUser):
+async def connect_provider(
+    provider: str, body: ProviderCredentialCreate, session: Session, user: CurrentUser
+):
     provider = provider.lower()
     if provider not in PROVIDERS or body.provider.lower() != provider:
         raise HTTPException(422, "Unsupported provider")
-    row = await session.scalar(select(ProviderCredential).where(
-        ProviderCredential.user_id == user.id, ProviderCredential.provider == provider))
+    row = await session.scalar(
+        select(ProviderCredential).where(
+            ProviderCredential.user_id == user.id, ProviderCredential.provider == provider
+        )
+    )
     encrypted, nonce = encrypt_provider_key(body.api_key)
     if row is None:
-        row = ProviderCredential(user_id=user.id, provider=provider, encrypted_key=encrypted, nonce=nonce)
+        row = ProviderCredential(
+            user_id=user.id, provider=provider, encrypted_key=encrypted, nonce=nonce
+        )
         session.add(row)
     else:
         row.encrypted_key, row.nonce, row.status = encrypted, nonce, "active"
-    await session.commit(); await session.refresh(row)
-    return ProviderCredentialOut(id=row.id, provider=row.provider, masked_key=mask_key(body.api_key), status=row.status,
-        created_at=row.created_at, updated_at=row.updated_at)
+    await session.commit()
+    await session.refresh(row)
+    return ProviderCredentialOut(
+        id=row.id,
+        provider=row.provider,
+        masked_key=mask_key(body.api_key),
+        status=row.status,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
 
 @router.delete("/providers/{provider}", status_code=204)
 async def delete_provider(provider: str, session: Session, user: CurrentUser):
-    row = await session.scalar(select(ProviderCredential).where(
-        ProviderCredential.user_id == user.id, ProviderCredential.provider == provider.lower()))
-    if row is None: raise HTTPException(404, "Provider credential not found")
-    await session.delete(row); await session.commit()
+    row = await session.scalar(
+        select(ProviderCredential).where(
+            ProviderCredential.user_id == user.id, ProviderCredential.provider == provider.lower()
+        )
+    )
+    if row is None:
+        raise HTTPException(404, "Provider credential not found")
+    await session.delete(row)
+    await session.commit()
+
 
 @router.post("/providers/{provider}/test")
 async def test_provider(provider: str, session: Session, user: CurrentUser):
     provider = provider.lower()
     # No status filter: a key marked invalid can be tested again.
-    row = await session.scalar(select(ProviderCredential).where(
-        ProviderCredential.user_id == user.id, ProviderCredential.provider == provider))
+    row = await session.scalar(
+        select(ProviderCredential).where(
+            ProviderCredential.user_id == user.id, ProviderCredential.provider == provider
+        )
+    )
     if row is None:
         raise HTTPException(404, "Provider credential not found")
     try:
@@ -90,12 +119,11 @@ async def test_provider(provider: str, session: Session, user: CurrentUser):
         await session.commit()
     return {"provider": provider, "connected": connected, "message": message}
 
+
 @router.get("/api-keys", response_model=list[ApiKeyOut])
 async def list_api_keys(session: Session, user: CurrentUser):
     result = await session.scalars(
-        select(ApiKey)
-        .where(ApiKey.user_id == user.id)
-        .order_by(ApiKey.created_at.desc())
+        select(ApiKey).where(ApiKey.user_id == user.id).order_by(ApiKey.created_at.desc())
     )
     return list(result)
 
