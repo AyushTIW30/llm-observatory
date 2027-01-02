@@ -2398,3 +2398,26 @@
   color: oklch(0.46 0.1 72);
   background: oklch(0.95 0.04 86);
 }
+
+.provider-list {
+  display: grid;
+  gap: 12px;
+}
+.provider-row {
+  display: grid;
+  gap: 8px;
+}
+.provider-row .api-key-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.provider-row .api-key-form input {
+  flex: 1 1 220px;
+}
+.provider-message {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
