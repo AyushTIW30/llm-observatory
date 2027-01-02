@@ -10,14 +10,16 @@ from app.schemas.llm import AttemptOut, LLMResult
 def build_result(trace_id: uuid.UUID, attempts: list[AttemptOut], is_mock: bool) -> LLMResult:
     last = attempts[-1]
     costs = [a.cost for a in attempts if a.cost is not None]
+    inputs = [a.input_tokens for a in attempts if a.input_tokens is not None]
+    outputs = [a.output_tokens for a in attempts if a.output_tokens is not None]
     return LLMResult(
         trace_id=trace_id,
         model=last.model,
         status=last.status,
         output=last.output,
         error=last.error,
-        input_tokens=sum(a.input_tokens for a in attempts),
-        output_tokens=sum(a.output_tokens for a in attempts),
+        input_tokens=sum(inputs) if inputs else None,
+        output_tokens=sum(outputs) if outputs else None,
         cost=sum(costs) if costs else None,
         latency_ms=sum(a.latency_ms for a in attempts),
         is_mock=is_mock,

@@ -88,8 +88,85 @@ async def test_real_mode_timeout_auth_error_and_redaction(settings, monkeypatch)
         await gateway.asyncio.sleep(1)
 
     monkeypatch.setattr(litellm, "acompletion", fake)
-    attempts = await gateway.run_chain([PRIMARY, BACKUP], ASK["messages"], settings)
+    credentials = {"openai": "secret-key-value", "anthropic": "other-key-value"}
+    attempts = await gateway.run_chain(
+        [PRIMARY, BACKUP], ASK["messages"], settings, credentials=credentials
+    )
     # authentication errors are not retried; timeouts are
     assert [a.model for a in attempts] == [PRIMARY, BACKUP, BACKUP]
     assert "secret-key-value" not in attempts[0].error
     assert attempts[1].error.startswith("TimeoutError")
+
+
+async def test_compare_reads_credentials_once(client, monkeypatch):
+    calls = []
+
+    async def fake_credentials(session, user_id):
+        calls.append(user_id)
+        return {}
+
+    monkeypatch.setattr("app.api.llm.get_credentials", fake_credentials)
+    response = await client.post("/compare", json={**ASK, "models": [PRIMARY, BACKUP]})
+    assert response.status_code == 200
+    assert len(calls) == 1
+
+
+async def test_judge_uses_trace_owners_key(client, monkeypatch, demo_user):
+    owners, used = [], []
+    original = gateway.run_chain
+
+    async def fake_credentials(session, user_id):
+        owners.append(user_id)
+        return {"openai": "owner-key"}
+
+    async def spy(*args, **kwargs):
+        used.append(kwargs.get("credentials"))
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr("app.services.judge.get_credentials", fake_credentials)
+    monkeypatch.setattr("app.services.judge.run_chain", spy)
+    response = await client.post("/chat", json={**ASK, "evaluate": True})
+    assert response.status_code == 200
+    assert owners == [demo_user.id]
+    assert used == [{"openai": "owner-key"}]
+
+
+async def test_no_user_key_means_no_provider_call(settings, monkeypatch):
+    settings.mock_llm = False
+    monkeypatch.setenv("OPENAI_API_KEY", "server-key-must-not-be-used")
+    calls = []
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+
+    monkeypatch.setattr(litellm, "acompletion", fake)
+    [attempt] = await gateway.run_chain([PRIMARY], ASK["messages"], settings, credentials={})
+    assert calls == []
+    assert attempt.status == "failed" and "No openai API key" in attempt.error
+
+
+async def test_user_key_is_redacted_from_errors(settings, monkeypatch):
+    settings.mock_llm = False
+
+    async def leak(**kwargs):
+        raise ValueError(f"bad key {kwargs['api_key']}")
+
+    monkeypatch.setattr(litellm, "acompletion", leak)
+    credentials = {"openai": "user-secret-key-value"}
+    [attempt] = await gateway.run_chain(
+        [PRIMARY], ASK["messages"], settings, credentials=credentials
+    )
+    assert "user-secret-key-value" not in attempt.error
+    assert "[redacted]" in attempt.error
+
+
+async def test_missing_usage_is_unavailable_not_zero(client, settings, monkeypatch):
+    async def fake(model, messages, settings, judge, credentials=None):
+        return gateway.Completion("answer", None, None)
+
+    monkeypatch.setattr(gateway, "_call", fake)
+    body = (await client.post("/chat", json=ASK)).json()
+    assert body["input_tokens"] is None and body["output_tokens"] is None
+    assert body["cost"] is None
+    trace = (await client.get(f"/traces/{body['trace_id']}")).json()
+    assert trace["input_tokens"] is None and trace["attempts"][0]["output_tokens"] is None
