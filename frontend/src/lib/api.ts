@@ -36,8 +36,8 @@ export interface Attempt {
   status: "success" | "failed";
   output: string | null;
   error: string | null;
-  input_tokens: number;
-  output_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
   cost: number | null;
   latency_ms: number;
 }
@@ -62,8 +62,8 @@ export interface TraceSummary {
   model: string;
   status: "success" | "failed" | string;
   error: string | null;
-  input_tokens: number;
-  output_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
   cost: number | null;
   latency_ms: number;
   is_mock: boolean;
@@ -82,8 +82,8 @@ export interface TraceDetail {
   model: string;
   status: "success" | "failed" | string;
   error: string | null;
-  input_tokens: number;
-  output_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
   cost: number | null;
   latency_ms: number;
   is_mock: boolean;
@@ -149,8 +149,8 @@ export interface CompareResultItem {
   status: "success" | "failed";
   output: string | null;
   error: string | null;
-  input_tokens: number;
-  output_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
   cost: number | null;
   latency_ms: number;
   is_mock: boolean;
@@ -188,6 +188,23 @@ export interface FallbackSettingsResponse {
   mock_llm: boolean;
   updated_at: string | null;
   providers: ProviderStatus[];
+}
+
+export type ProviderId = "openai" | "gemini" | "anthropic" | "groq" | "openrouter";
+
+export interface ProviderCredential {
+  id: string;
+  provider: ProviderId;
+  masked_key: string;
+  status: "active" | "invalid" | "unreadable";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProviderTestResult {
+  provider: ProviderId;
+  connected: boolean | null;
+  message: string;
 }
 
 export class ApiError extends Error {
@@ -333,6 +350,16 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ fallback_order }),
     }),
+  providers: () => request<ProviderCredential[]>("/settings/providers"),
+  saveProvider: (provider: ProviderId, api_key: string) =>
+    request<ProviderCredential>(`/settings/providers/${provider}`, {
+      method: "PUT",
+      body: JSON.stringify({ provider, api_key }),
+    }),
+  deleteProvider: (provider: ProviderId) =>
+    request<void>(`/settings/providers/${provider}`, { method: "DELETE" }),
+  testProvider: (provider: ProviderId) =>
+    request<ProviderTestResult>(`/settings/providers/${provider}/test`, { method: "POST" }),
   apiKeys: () => request<ApiKeyItem[]>("/settings/api-keys"),
   createApiKey: (name: string) =>
     request<ApiKeyCreated>("/settings/api-keys", {

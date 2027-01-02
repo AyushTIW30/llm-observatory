@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Check, Copy, KeyRound, LockKeyhole, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
 
 import { ObservatoryShell } from "@/components/observatory-shell";
+import { ProviderKeys } from "@/components/provider-keys";
 import { ErrorState, LoadingState } from "@/components/state-panel";
 import { api, type ApiKeyCreated } from "@/lib/api";
 import { formatShortDate, getProviderKey, getProviderLabel, moveItem } from "@/lib/format";
@@ -84,9 +85,7 @@ export function SettingsPage() {
         <div>
           <p className="eyebrow">WORKSPACE</p>
           <h1>Settings</h1>
-          <p className="page-subtitle">
-            Manage server-side fallback routing, provider status, and API keys.
-          </p>
+          <p className="page-subtitle">Manage your provider keys, fallback order, and API keys.</p>
         </div>
         <span className="settings-saved">
           <span className="saved-dot" />
@@ -94,49 +93,7 @@ export function SettingsPage() {
         </span>
       </div>
 
-      <section className="panel settings-section">
-        <div className="panel-heading settings-section-heading">
-          <div>
-            <h2>Provider connections</h2>
-            <p>Shows which provider API keys are configured in the backend environment.</p>
-          </div>
-        </div>
-        {fallbackQuery.isLoading ? (
-          <LoadingState label="Checking provider configuration…" />
-        ) : fallbackQuery.isError ? (
-          <ErrorState
-            title="Could not load settings"
-            message={fallbackQuery.error.message}
-            onRetry={() => void fallbackQuery.refetch()}
-          />
-        ) : settingsData ? (
-          <>
-            <div className="provider-grid">
-              {settingsData.providers.map((provider) => (
-                <article key={provider.provider} className="provider-card">
-                  <div className={`provider-logo ${getProviderKey(`${provider.provider}/m`)}`}>
-                    {provider.name.charAt(0)}
-                  </div>
-                  <div className="provider-card-copy">
-                    <strong>{provider.name}</strong>
-                    <span>{provider.provider.toUpperCase()}_API_KEY</span>
-                  </div>
-                  <span className={`provider-status ${provider.configured ? "configured" : ""}`}>
-                    {provider.configured ? "Configured" : "Not set"}
-                  </span>
-                </article>
-              ))}
-            </div>
-            <div className="credential-note">
-              <LockKeyhole size={16} />
-              <p>
-                Provider credentials stay exclusively on the server in <code>.env</code>. Raw
-                provider keys are never sent to the browser.
-              </p>
-            </div>
-          </>
-        ) : null}
-      </section>
+      <ProviderKeys />
 
       <section className="panel settings-section fallback-section">
         <div className="panel-heading settings-section-heading">
